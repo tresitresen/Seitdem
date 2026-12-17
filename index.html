@@ -106,7 +106,7 @@ svg text{fill:var(--mu);font-size:10px}
 <body>
 <div class="wrap" id="app"></div>
 <nav id="nav"></nav>
-<input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="file" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 <script>
 // ================== Daten ==================
 const KEY='seitdem.v1';
@@ -459,7 +459,7 @@ function viewSet(){
   return `<header><h1>Einstellungen</h1></header>
   <div class="sec">Backup &amp; Sync</div>
   <div class="card"><div class="mu sm" style="margin-bottom:10px">Letzter Export: ${lb?fmtDY(lb)+', '+fmtT(lb):'noch nie'} · ${S.events.length} Events, ${S.logs.length} Logs</div>
-   <div class="row" style="flex-wrap:wrap"><button class="btn p" onclick="exportJSON()">⬇︎ JSON exportieren</button><button class="btn" onclick="importJSON('merge')">⬆︎ JSON zusammenführen</button><button class="btn" onclick="importJSON('replace')">⬆︎ JSON ersetzen</button><button class="btn" onclick="exportCSV()">⬇︎ CSV exportieren</button></div>
+   <div class="row" style="flex-wrap:wrap"><button class="btn p" onclick="exportJSON()">⬇︎ JSON exportieren</button><button class="btn" onclick="importJSON('merge')">⬆︎ JSON zusammenführen</button><button class="btn" onclick="importJSON('replace')">⬆︎ JSON ersetzen</button><button class="btn" onclick="exportCSV()">⬇︎ CSV exportieren</button><button class="btn" onclick="pasteSheet()">📋 JSON einfügen</button></div>
    <p class="mu sm">Sync: Auf Gerät A exportieren → Datei z. B. per AirDrop/Dateien zu Gerät B → dort „zusammenführen“. Doppelte Logs werden erkannt, Löschungen nicht übertragen (dafür „ersetzen“).</p></div>
   <div class="sec">Vorhersage</div>
   <div class="card">${seg('method',{pattern:'Mustererkennung',recent:'Jüngste',simple:'Schnitt'})}<p class="mu sm">Mustererkennung ignoriert einmalige lange Pausen (z. B. Urlaub) und passt sich an, wenn sich dein Rhythmus ändert.</p></div>
@@ -484,9 +484,13 @@ function exportCSV(){
 }
 let importMode='merge';
 function importJSON(m){importMode=m;file.value='';file.click()}
+function pasteSheet(){sheet(`<h3>JSON einfügen</h3><p class="mu sm">Backup-Datei öffnen, alles kopieren und hier einfügen.</p><textarea id="pj" class="in" rows="8"></textarea><p class="row"><button class="btn" onclick="closeSheet()">Abbrechen</button><span class="sp"></span><button class="btn" onclick="importMode='replace';doImport(document.getElementById('pj').value)">Ersetzen</button><button class="btn p" onclick="importMode='merge';doImport(document.getElementById('pj').value)">Zusammenführen</button></p>`)}
 file.onchange=async()=>{
   const f=file.files[0];if(!f)return;
-  try{const d=norm(JSON.parse(await f.text()));if(!Array.isArray(d.events))throw 0;
+  const r=new FileReader();r.onload=()=>doImport(r.result);r.onerror=()=>alert('Datei konnte nicht gelesen werden.');r.readAsText(f);
+};
+function doImport(txt){
+  try{const d=norm(JSON.parse(txt));closeSheet();if(!Array.isArray(d.events))throw 0;
     if(importMode==='replace'){if(!confirm(`Alle aktuellen Daten durch Backup ersetzen? (${d.events.length} Events, ${d.logs.length} Logs)`))return;S=d}
     else{
       const merge=(a,b)=>{const m=new Map(a.map(x=>[x.id,x]));b.forEach(x=>{const o=m.get(x.id);m.set(x.id,o?{...o,...x}:x)});return[...m.values()]};
@@ -498,7 +502,7 @@ file.onchange=async()=>{
     }
     save();render();
   }catch(e){alert('Datei konnte nicht gelesen werden.')}
-};
+}
 
 // Auto-Unpause & Refresh
 setInterval(()=>{let ch=false;S.events.forEach(e=>{if(e.paused&&e.pauseUntil&&e.pauseUntil<=Date.now()){e.paused=false;e.pauseUntil=null;ch=true}});if(ch)save();if(!document.getElementById('sh'))render()},60e3);
