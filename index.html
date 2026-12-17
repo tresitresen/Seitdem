@@ -115,8 +115,8 @@ const EMOJI='✂️ 🦷 👓 💊 💉 🩺 🧴 🪥 💅 🧔 🛏️ 🧺 �
 const PRESETS=[['Haare schneiden','✂️','Self-Care'],['Zahnarzt','🦷','Gesundheit'],['Bettwäsche waschen','🛏️','Zuhause'],['Pflanzen gießen','🪴','Zuhause'],['Mama anrufen','📞','Menschen'],['Ölwechsel','🔧','Auto'],['Auto waschen','🧼','Auto'],['Backup machen','💾','Admin'],['Budget checken','📊','Admin'],['Gym','🏋️','Fitness'],['Laufen','🏃','Fitness'],['Neue Zahnbürste','🪥','Self-Care'],['Rauchmelder testen','🔋','Zuhause'],['Date Night','❤️','Menschen'],['Kühlschrank putzen','🧽','Zuhause']];
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const DAY=864e5;
-let S=load();
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.events)return norm(d)}catch(e){}return norm({})}
+let S=load();S.events=S.events.filter(e=>e&&e.name&&e.name!=='undefined');
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.events)return sanitize(d)}catch(e){}return norm({})}
 function norm(d){return Object.assign({events:[],logs:[],categories:[],settings:{}},d,{settings:Object.assign({method:'pattern',theme:'auto',view:'grid',sort:'due',daysOnly:false,calendarDays:true,precise:true,undo:true,cat:'all',lastBackup:null},d.settings||{})})}
 function save(){localStorage.setItem(KEY,JSON.stringify(S))}
 const ev=id=>S.events.find(e=>e.id===id);
@@ -489,9 +489,26 @@ file.onchange=async()=>{
   const f=file.files[0];if(!f)return;
   const r=new FileReader();r.onload=()=>doImport(r.result);r.onerror=()=>alert('Datei konnte nicht gelesen werden.');r.readAsText(f);
 };
+function toTime(v){if(v==null||v==='')return null;if(typeof v==='number')return v<1e11?v*1000:v;const t=Date.parse(v);return isNaN(t)?null:t}
+function sanitize(raw){
+  let d=raw;if(typeof d==='string')d=JSON.parse(d);
+  if(Array.isArray(d))d={events:d};
+  d=d.data||d;
+  const evs=d.events||d.items||d.trackers||[],logs=[...(d.logs||d.entries||[])];
+  const events=evs.map((e,i)=>{
+    const id=String(e.id??e.uuid??uid());
+    const nested=e.logs||e.entries||e.history||e.dates||[];
+    nested.forEach(l=>logs.push(typeof l==='object'?{...l,eventId:id}:{t:l,eventId:id}));
+    return {id,name:String(e.name??e.title??e.label??('Event '+(i+1))),icon:e.icon??e.emoji??'⭐',color:e.color||COLORS[i%COLORS.length],cat:e.cat??e.category??'',multi:!!e.multi,noPredict:!!e.noPredict,paused:!!e.paused,pauseUntil:e.pauseUntil??null,pinned:!!e.pinned,hidden:!!e.hidden,created:toTime(e.created)??Date.now(),order:e.order??i};
+  });
+  const L=logs.map(l=>({id:String(l.id??uid()),eventId:String(l.eventId??l.event_id??l.event),t:toTime(l.t??l.time??l.timestamp??l.date),end:l.end===undefined?undefined:toTime(l.end),note:l.note??''})).filter(l=>l.t&&events.some(e=>e.id===l.eventId));
+  L.forEach(l=>{if(l.end===undefined)delete l.end});
+  const cats=(d.categories||[]).map((c,i)=>({id:String(c.id??uid()),name:String(c.name??c.title??'Kategorie'),color:c.color||COLORS[i%COLORS.length]}));
+  return norm({events,logs:L,categories:cats,settings:d.settings||{}});
+}
 function doImport(txt){
-  try{const d=norm(JSON.parse(txt));closeSheet();if(!Array.isArray(d.events))throw 0;
-    if(importMode==='replace'){if(!confirm(`Alle aktuellen Daten durch Backup ersetzen? (${d.events.length} Events, ${d.logs.length} Logs)`))return;S=d}
+  try{txt=String(txt).replace(/^﻿/,'').trim();const d=sanitize(txt);if(!d.events.length)throw 0;closeSheet();if(!Array.isArray(d.events))throw 0;
+    if(importMode==='replace'){if(!confirm(`Alle aktuellen Daten durch Backup ersetzen? (${d.events.length} Events, ${d.logs.length} Logs)`))return;d.settings=S.settings;S=d}
     else{
       const merge=(a,b)=>{const m=new Map(a.map(x=>[x.id,x]));b.forEach(x=>{const o=m.get(x.id);m.set(x.id,o?{...o,...x}:x)});return[...m.values()]};
       S.categories=merge(S.categories,d.categories);S.events=merge(S.events,d.events);
